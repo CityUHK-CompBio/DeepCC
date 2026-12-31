@@ -76,7 +76,21 @@ jobs:
       - name: Check
         env:
           _R_CHECK_CRAN_INCOMING_: false
-        run: ${{ github.event_name == 'pull_request' && 'rcmdcheck::rcmdcheck(args = c("--no-manual", "--as-cran", "--ignore-vignettes"), build_args = c("--no-manual", "--no-build-vignettes"), error_on = "warning", check_dir = "check")' || 'rcmdcheck::rcmdcheck(args = c("--no-manual", "--as-cran"), error_on = "warning", check_dir = "check")' }}
+        run: |
+          if (identical(Sys.getenv("GITHUB_EVENT_NAME"), "pull_request")) {
+            rcmdcheck::rcmdcheck(
+              args = c("--no-manual", "--as-cran", "--ignore-vignettes"),
+              build_args = c("--no-manual", "--no-build-vignettes"),
+              error_on = "warning",
+              check_dir = "check"
+            )
+          } else {
+            rcmdcheck::rcmdcheck(
+              args = c("--no-manual", "--as-cran"),
+              error_on = "warning",
+              check_dir = "check"
+            )
+          }
         shell: Rscript {0}
 
       - name: Upload check results
@@ -118,6 +132,5 @@ jobs:
             colnames(eps) <- as.character(sample(1:30000, 500))
             fs <- getFunctionalSpectra(as.data.frame(eps), scale = FALSE)
             stopifnot(ncol(fs) > 20000)
-            cat("bundled cache ok:", ncol(fs), "gene sets
-")
+            cat("bundled cache ok:", ncol(fs), "gene sets\n")
           '
