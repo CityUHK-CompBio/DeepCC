@@ -10,7 +10,8 @@ train_DeepCC_model(
   epochs = 100,
   dropout = 0.4,
   activation_func = "selu",
-  validation_split = 0.2
+  validation_split = 0.2,
+  clear_session = FALSE
 )
 }
 \arguments{
@@ -25,10 +26,15 @@ train_DeepCC_model(
 \item{activation_func}{activation funtion}
 
 \item{validation_split}{fraction of training data to use for validation}
+
+\item{clear_session}{logical; if \code{TRUE}, call \code{keras3::clear_session()}
+before building the network and increment the internal session generation
+(invalidating previously loaded/trained model handles in this R process).
+Defaults to \code{FALSE} so concurrent model handles remain valid.}
 }
 \value{
-a trained DeepCC model with \code{classifier}, \code{levels}, and
-  \code{feature_names} fields
+a trained DeepCC model with \code{classifier}, \code{levels},
+  \code{feature_names}, and \code{session_gen} fields
 }
 \description{
 This function trains DeepCC Model on the training data using the modern

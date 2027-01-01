@@ -1,3 +1,19 @@
+.deepcc_state <- new.env(parent = emptyenv())
+.deepcc_state$session_gen <- 1L
+
+#' Validate that a DeepCC model handle matches the active Keras session generation
+#' @noRd
+checkDeepCCSession <- function(DeepCCModel) {
+  gen <- DeepCCModel$session_gen
+  if (!is.null(gen) && !identical(as.integer(gen), as.integer(.deepcc_state$session_gen))) {
+    stop(sprintf(
+      "DeepCC model handle was created in Keras session generation %d, but active session generation is %d after clear_session = TRUE; reload or retrain the model.",
+      as.integer(gen), as.integer(.deepcc_state$session_gen)
+    ), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' Train DeepCC Model
 #'
 #' This function trains DeepCC Model on the training data using the modern
@@ -10,8 +26,12 @@
 #' @param dropout dropout rate
 #' @param activation_func activation funtion
 #' @param validation_split fraction of training data to use for validation
-#' @return a trained DeepCC model with \code{classifier}, \code{levels}, and
-#'   \code{feature_names} fields
+#' @param clear_session logical; if \code{TRUE}, call \code{keras3::clear_session()}
+#'   before building the network and increment the internal session generation
+#'   (invalidating previously loaded/trained model handles in this R process).
+#'   Defaults to \code{FALSE} so concurrent model handles remain valid.
+#' @return a trained DeepCC model with \code{classifier}, \code{levels},
+#'   \code{feature_names}, and \code{session_gen} fields
 #' @export
 #' @examples
 #' \dontrun{
@@ -21,7 +41,7 @@
 #' labels <- sample(c("A", "B", "C"), 20, replace=TRUE)
 #' deepcc_model <- train_DeepCC_model(eps, labels, epochs=2)
 #' }
-train_DeepCC_model <- function(trainData, trainLabels, epochs = 100, dropout = 0.4, activation_func = "selu", validation_split = 0.2){
+train_DeepCC_model <- function(trainData, trainLabels, epochs = 100, dropout = 0.4, activation_func = "selu", validation_split = 0.2, clear_session = FALSE){
   trainData <- as.matrix(trainData)
   feature_names <- colnames(trainData)
 
@@ -32,7 +52,10 @@ train_DeepCC_model <- function(trainData, trainLabels, epochs = 100, dropout = 0
   class <- length(levels)
   y_train <- keras3::to_categorical(as.integer(y_train) - 1L, class)
 
-  keras3::clear_session()
+  if (isTRUE(clear_session)) {
+    keras3::clear_session()
+    .deepcc_state$session_gen <- .deepcc_state$session_gen + 1L
+  }
 
   init_methods <- "glorot_uniform"
   model <- keras3::keras_model_sequential()
@@ -82,7 +105,12 @@ train_DeepCC_model <- function(trainData, trainLabels, epochs = 100, dropout = 0
     verbose = 0
   )
 
-  list(classifier = model, levels = levels, feature_names = feature_names)
+  list(
+    classifier = model,
+    levels = levels,
+    feature_names = feature_names,
+    session_gen = .deepcc_state$session_gen
+  )
 }
 
 #' Save DeepCC Model
@@ -112,7 +140,11 @@ save_DeepCC_model <- function(deepcc_model, prefix) {
 load_DeepCC_model <- function(prefix){
   load(file = paste0(prefix, ".RData"))
   classifier <- loadClassifierAnyFormat(paste0(prefix, ".hdf5"))
-  model <- list(classifier = classifier, levels = levels)
+  model <- list(
+    classifier = classifier,
+    levels = levels,
+    session_gen = .deepcc_state$session_gen
+  )
   if (exists("feature_names", envir = environment())) {
     fn <- get("feature_names", envir = environment())
     if (!is.null(fn)) model$feature_names <- fn
@@ -127,27 +159,37 @@ load_DeepCC_model <- function(prefix){
 #' @param DeepCCModel a trained DeepCC model
 #' @param newData a data.frame containing functional spectra of new data (each presnets one sample)
 #' @param cutoff a numeric indicating cutoff of poster probability
-#' @param prob_mode a logical flag; if TRUE, return a data.frame with labels and probabilities
+#' @param prob_mode a logical flag; if TRUE, return a data.frame with labels and
+#'   probabilities (note: \code{Probability} is rounded to 3 decimal places for
+#'   display, while \code{cutoff} is evaluated against the unrounded probability)
 #' @param prob_raw a logical flag; if TRUE and prob_mode is TRUE, return the raw probability matrix
 #' @return a character vector containing lables of training data
 #' @export
 get_DeepCC_label <- function(DeepCCModel, newData, cutoff = 0.5, prob_mode = FALSE, prob_raw = FALSE)
 {
+  checkDeepCCSession(DeepCCModel)
+  if (!is.numeric(cutoff) || length(cutoff) != 1L || !is.finite(cutoff)) {
+    stop("cutoff must be a single finite numeric value.", call. = FALSE)
+  }
   newData <- alignNewData(DeepCCModel, newData)
   res <- stats::predict(DeepCCModel$classifier, as.matrix(newData))
-  predicted <- apply(res, 1, function(z){
-    if (max(z) >= cutoff){
+  predicted <- apply(res, 1, function(z) {
+    if (length(z) == 0L || any(!is.finite(z))) {
+      NA_integer_
+    } else if (max(z) >= cutoff) {
       which.max(z)
-    }
-    else {
+    } else {
       NA_integer_
     }
   })
   pred <- factor(predicted, levels = seq_along(DeepCCModel$levels),
                  labels = DeepCCModel$levels)
   if (prob_mode) {
+    max_prob <- apply(res, 1, function(z) {
+      if (length(z) == 0L || any(!is.finite(z))) NA_real_ else max(z)
+    })
     pred <- data.frame(DeepCC = as.character(pred),
-                       Probability = round(apply(res, 1, max), digits = 3))
+                       Probability = round(max_prob, digits = 3))
   }
   if (prob_mode && prob_raw) {
     pred <- res
@@ -162,6 +204,7 @@ get_DeepCC_label <- function(DeepCCModel, newData, cutoff = 0.5, prob_mode = FAL
 #' @return a matrix containing class probabilities for each sample
 #' @export
 get_DeepCC_prob <- function(DeepCCModel, newData){
+  checkDeepCCSession(DeepCCModel)
   newData <- alignNewData(DeepCCModel, newData)
   res <- stats::predict(DeepCCModel$classifier, as.matrix(newData))
   colnames(res) <- DeepCCModel$levels
@@ -178,6 +221,7 @@ get_DeepCC_prob <- function(DeepCCModel, newData){
 #' @return a data.frame containing DeepCC Features extracted from the second-to-last layer
 #' @export
 get_DeepCC_features <- function(DeepCCModel, fs) {
+  checkDeepCCSession(DeepCCModel)
   fs <- alignNewData(DeepCCModel, fs)
   model <- DeepCCModel$classifier
   intermediate_layer_model <- keras3::keras_model(inputs = model$input,

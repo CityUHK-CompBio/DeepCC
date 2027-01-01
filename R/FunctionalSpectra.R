@@ -10,7 +10,8 @@
 #' preprocessGeneList(geneList)
 #' }
 preprocessGeneList <- function(geneList) {
-  geneList <- geneList[which((!is.na(geneList)) & (names(geneList)!="") & (!is.na(names(geneList))))]
+  vals <- if (is.data.frame(geneList)) as.numeric(geneList[1, ]) else geneList
+  geneList <- geneList[which((!is.na(vals)) & is.finite(vals) & (names(geneList)!="") & (!is.na(names(geneList))))]
   geneList <- tapply(t(geneList), names(geneList), max)
   geneList[order(geneList, decreasing = TRUE)]
 }
@@ -149,7 +150,9 @@ getFunctionalSpectra <- function(eps, geneSets = 'MSigDB', scale = TRUE, cores =
                      dimnames = list(rownames(eps), uniqNames))
     for (gn in uniqNames) {
       cols <- which(geneNames == gn)
-      epsRed[, gn] <- apply(eps[, cols, drop = FALSE], 1, max, na.rm = TRUE)
+      epsRed[, gn] <- apply(eps[, cols, drop = FALSE], 1, function(row_vals) {
+        if (all(is.na(row_vals))) NA_real_ else max(row_vals, na.rm = TRUE)
+      })
     }
     eps <- epsRed
     geneNames <- uniqNames
