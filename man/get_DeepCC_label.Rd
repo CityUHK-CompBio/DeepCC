@@ -19,7 +19,9 @@ get_DeepCC_label(
 
 \item{cutoff}{a numeric indicating cutoff of poster probability}
 
-\item{prob_mode}{a logical flag; if TRUE, return a data.frame with labels and probabilities}
+\item{prob_mode}{a logical flag; if TRUE, return a data.frame with labels and
+probabilities (note: \code{Probability} is rounded to 3 decimal places for
+display, while \code{cutoff} is evaluated against the unrounded probability)}
 
 \item{prob_raw}{a logical flag; if TRUE and prob_mode is TRUE, return the raw probability matrix}
 }

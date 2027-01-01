@@ -10,10 +10,10 @@ static double sparseES(const double* sortedVals,
                        int m,
                        int N,
                        double exponent) {
-  if (m == 0 || N <= 0) return 0.0;
+  if (m == 0 || N <= 0 || m >= N) return 0.0;
   double nr = 0.0;
   for (int i = 0; i < m; i++) nr += std::pow(std::abs(sortedVals[hitRanks[i]]), exponent);
-  if (nr == 0.0 || std::isnan(nr) || std::isinf(nr)) return 0.0;
+  if (nr == 0.0 || !std::isfinite(nr)) return 0.0;
 
   double step = 1.0 / (double)(N - m);
   double hi = 0.0, lo = 0.0;
@@ -69,7 +69,7 @@ Rcpp::NumericMatrix calcEnrichmentScoreBatchCPP(Rcpp::NumericMatrix expr,
     int vc = 0;
     for (int j = 0; j < G; j++) {
         double v = expr(s, j);
-      if (!R_IsNA(v) && !std::isnan(v)) {
+      if (!R_IsNA(v) && std::isfinite(v)) {
         sortIdx[vc] = j;
         vc++;
       }
