@@ -1,0 +1,5 @@
+# Keep ephemeral uv resolution on Keras < 3.12 and TensorFlow < 2.20
+# even after keras3::use_backend() resets py_require() tensorflow entries.
+keras>=3.8,<3.12
+tensorflow<2.20
+tensorflow-cpu<2.20
